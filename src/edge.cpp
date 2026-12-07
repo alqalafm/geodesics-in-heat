@@ -1,0 +1,16 @@
+#include "edge.h"
+
+#include "vertex.h"
+
+Edge::Edge() :
+	index(-1),
+	vertices{ nullptr, nullptr },
+	triangles{ nullptr, nullptr }
+{
+
+}
+
+Edge::~Edge()
+{
+
+}
