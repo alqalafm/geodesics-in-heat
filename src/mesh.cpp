@@ -232,6 +232,9 @@ void Mesh::compute_distances(Vertex *v_src)
 	{
 		constexpr bool operator()(const Vertex *a, const Vertex *b) const noexcept
 		{
+			if (a->distance == b->distance)
+				return a->index < b->index;
+			
 			return a->distance < b->distance;
 		}
 	};

@@ -29,7 +29,9 @@ enum DisplayMode
 	DISPLAY_WIREFRAME,
 	DISPLAY_SILHOUETTE,
 	DISPLAY_VERTEX_LIT,
-	DISPLAY_NORMAL_MAP
+	DISPLAY_NORMAL_MAP,
+	DISPLAY_GEODESIC,
+	DISPLAY_DIJKSTRA
 };
 
 static GLFWwindow *window;
@@ -88,6 +90,27 @@ static glm::vec2 mouse_to_ndc(const glm::vec2 &mouse_pos);
 
 static void setup_geodesic(double m);
 static void compute_geodesic();
+
+// Convert a normalized geodesic distance into a color.
+glm::vec3 distance_to_color(double distance, double max_distance)
+{
+    double t = 0.0;
+
+    if (max_distance > 0.0)
+        t = distance / max_distance;
+
+    // Keep the value between 0 and 1.
+    if (t < 0.0)
+        t = 0.0;
+    if (t > 1.0)
+        t = 1.0;
+
+    return glm::vec3(
+        static_cast<float>(t),
+        static_cast<float>(1.0 - glm::abs(2.0 * t - 1.0)),
+        static_cast<float>(1.0 - t)
+    );
+}
 
 int main(int argc, char *argv[])
 {
@@ -433,7 +456,86 @@ static void display()
 		glEnd();
 		break;
 	}
-	}
+	case DISPLAY_GEODESIC: {
+    	glDisable(GL_LIGHTING);
+
+    	const auto &distances = geodesic->distance();
+
+    	// Find the maximum distance for color normalization.
+    	double max_distance = 0.0;
+		
+    	// Find the maximum distance for color normalization.
+    	for (double d : distances)
+
+    	{
+        	if (d > max_distance)
+            	max_distance = d;
+    	}
+
+    	// Render each triangle using distance-based vertex colors.
+    	glBegin(GL_TRIANGLES);
+
+    	for (Triangle *t : mesh->triangles)
+    	{
+        	for (Vertex *v : t->vertices)
+        	{
+            	glm::vec3 color(0.5f);
+
+            	if (v->index < distances.size())
+            	{
+                	color = distance_to_color(
+                    	distances[v->index], max_distance);
+            	}
+
+            	glColor3fv(glm::value_ptr(color));
+            	glVertex3fv(glm::value_ptr(v->position));
+        	}
+    	}
+
+    	glEnd();
+    	break;
+		}
+	case DISPLAY_DIJKSTRA: {
+    	glDisable(GL_LIGHTING);
+
+    	double max_distance = 0.0;
+
+    	// Find the maximum Dijkstra distance.
+    	if (sources.size() == 1)
+    	{
+        	for (Vertex *v : mesh->vertices)
+        	{
+            	if (std::isfinite(v->distance) &&
+                	v->distance > max_distance)
+                	max_distance = v->distance;
+        	}
+    	}
+
+    	// Render vertices using Dijkstra distances.
+    	glBegin(GL_TRIANGLES);
+
+    	for (Triangle *t : mesh->triangles)
+    	{
+        	for (Vertex *v : t->vertices)
+        	{
+            	glm::vec3 color(0.5f);
+
+            	if (sources.size() == 1 &&
+                	std::isfinite(v->distance))
+            	{
+                	color = distance_to_color(
+                    	v->distance, max_distance);
+            	}
+
+            	glColor3fv(glm::value_ptr(color));
+            	glVertex3fv(glm::value_ptr(v->position));
+        	}
+    	}
+
+    	glEnd();
+    	break;
+		}
+		}
 
 	glEnable(GL_LIGHTING);
 	glEnable(GL_DEPTH_TEST);
@@ -569,6 +671,12 @@ static void on_key(GLFWwindow *window, int key, int scancode, int action, int mo
 		break;
 	case GLFW_KEY_4:
 		set_display_mode(DISPLAY_NORMAL_MAP);
+		break;
+	case GLFW_KEY_5:
+		set_display_mode(DISPLAY_GEODESIC);
+		break;
+	case GLFW_KEY_6:
+		set_display_mode(DISPLAY_DIJKSTRA);
 		break;
 	case GLFW_KEY_LEFT_ALT:
 		can_select_vertex = true;
@@ -720,6 +828,11 @@ static void compute_geodesic()
 		ids.push_back((int)v->index);
 
 	geodesic->compute(ids);
+	// Compute Dijkstra distances for comparison.
+	if (sources.size() == 1)
+	{
+    	mesh->compute_distances(*sources.begin());
+	}
 
 	const std::vector<double> &u = geodesic->heat();
 	double u_min = *std::min_element(u.begin(), u.end());
