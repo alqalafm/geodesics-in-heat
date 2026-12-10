@@ -144,14 +144,86 @@ void HeatGeodesic::heat_diffusion(const std::vector<int> &sources)
 
 void HeatGeodesic::compute_gradient()
 {
+    for (Triangle *tri : _mesh->triangles)
+    {
+        glm::dvec3 p0 = pos(tri->vertices[0]);
+        glm::dvec3 p1 = pos(tri->vertices[1]);
+        glm::dvec3 p2 = pos(tri->vertices[2]);
+
+        double u0 = _u[tri->vertices[0]->index];
+        double u1 = _u[tri->vertices[1]->index];
+        double u2 = _u[tri->vertices[2]->index];
+
+        glm::dvec3 n = glm::cross(p1 - p0, p2 - p0);
+        double a = glm::dot(n, n);
+
+        _X[tri->index] = glm::dvec3(0.0);
+
+        if (a <= 0.0)
+            continue;
+
+        glm::dvec3 grad =
+            (u0 * glm::cross(n, p2 - p1) +
+             u1 * glm::cross(n, p0 - p2) +
+             u2 * glm::cross(n, p1 - p0)) / a;
+
+        double len = glm::length(grad);
+
+        if (len > 0.0)
+            _X[tri->index] = -grad / len;
+    }
 }
 
 void HeatGeodesic::compute_divergence()
 {
+    _div.assign(_mesh->vertices.size(), 0.0);
+
+    for (Triangle *tri : _mesh->triangles)
+    {
+        glm::dvec3 p[3] = {
+            pos(tri->vertices[0]),
+            pos(tri->vertices[1]),
+            pos(tri->vertices[2])
+        };
+
+        glm::dvec3 n = glm::cross(p[1] - p[0], p[2] - p[0]);
+        double len = glm::length(n);
+
+        if (len <= 0.0)
+            continue;
+
+        n /= len;
+
+        for (int k = 0; k < 3; ++k)
+        {
+            int i = (k + 1) % 3;
+            int j = (k + 2) % 3;
+
+            glm::dvec3 g = glm::cross(n, p[j] - p[i]);
+
+            _div[tri->vertices[k]->index] -=
+                0.5 * glm::dot(_X[tri->index], g);
+        }
+    }
 }
 
 void HeatGeodesic::solve_poisson()
 {
+    auto start = std::chrono::steady_clock::now();
+
+    Eigen::VectorXd b(_div.size());
+
+    for (int i = 0; i < b.size(); ++i)
+        b[i] = _div[i];
+
+    Eigen::VectorXd phi = _poisson_solver.solve(b);
+
+    double min_phi = phi.minCoeff();
+
+    for (int i = 0; i < phi.size(); ++i)
+        _phi[i] = phi[i] - min_phi;
+
+    poisson_seconds = seconds_since(start);
 }
 
 void HeatGeodesic::compute(const std::vector<int> &sources)
